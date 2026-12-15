@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 — 2026-12-15
+
+- **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.
+- Nothing changes in how the integration works.
+
 ## 1.0.2 — 2026-11-19
 
 - The Home Assistant Marketplace lists the integration under *Hubs & protocols → Building automation* and *Sensors → Door & window*. Nothing changes in how the integration works.

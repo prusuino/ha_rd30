@@ -18,7 +18,7 @@ body:
     attributes:
       label: Version of RD30 Digital Interface (AK MODUL-BUS)
       description: Settings → Devices & services → RD30 Digital Interface (AK MODUL-BUS), or the Marketplace / HACS entry.
-      placeholder: "1.0.2"
+      placeholder: "1.0.3"
     validations:
       required: true
   - type: input
