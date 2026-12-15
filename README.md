@@ -19,6 +19,26 @@ Home Assistant as binary sensors.
 The RD30 pushes a byte on every input change, so this is a true
 `local_push` integration: no polling delay, no cloud, no vendor account.
 
+## Features
+
+- 30 inputs as `binary_sensor` entities; **name them and pick a device class
+  in the UI** (*Configure* on the integration) — no YAML, no code changes
+- Event-driven updates (the module reports changes by itself)
+- Full state query on connect, plus a periodic resync every minute — it
+  heals a missed byte and doubles as the watchdog for a half-open TCP session
+- Automatic reconnect with backoff (5 → 60 s), reset after every healthy
+  connection
+- Device identity check (`1` → `30`) during setup, so a wrong host or a
+  wrong serial device is caught immediately instead of silently doing nothing
+- Diagnostic connectivity entity with connect/disconnect timestamps, a
+  reconnect counter, the last error text and a counter for bytes the
+  protocol does not know
+- Downloadable diagnostics with the link history and all raw input states;
+  host, port and input names are redacted
+- English, German, French and Italian
+
+[![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_rd30&category=integration)
+
 ## What you need
 
 ```
@@ -38,23 +58,24 @@ Without the serial device server there is nothing for the integration to
 connect to: it opens a TCP connection to the server's IP address and port,
 and it has no serial-port mode of its own.
 
-## Features
+## Entities
 
-- 30 inputs as `binary_sensor` entities; **name them and pick a device class
-  in the UI** (*Configure* on the integration) — no YAML, no code changes
-- Event-driven updates (the module reports changes by itself)
-- Full state query on connect, plus a periodic resync every minute — it
-  heals a missed byte and doubles as the watchdog for a half-open TCP session
-- Automatic reconnect with backoff (5 → 60 s), reset after every healthy
-  connection
-- Device identity check (`1` → `30`) during setup, so a wrong host or a
-  wrong serial device is caught immediately instead of silently doing nothing
-- Diagnostic connectivity entity with connect/disconnect timestamps, a
-  reconnect counter, the last error text and a counter for bytes the
-  protocol does not know
-- Downloadable diagnostics with the link history and all raw input states;
-  host, port and input names are redacted
-- English, German, French and Italian
+| Entity | Type | Notes |
+|---|---|---|
+| *Input 1* … *Input 30* (or your names) | `binary_sensor` | `on` = contact closed. Attribute `input` holds the input number. Unavailable while the link is down or before the first sync. |
+| *Connection* | `binary_sensor`, device class `connectivity`, diagnostic | Stays **available even while the connection is down** — a diagnostic entity that goes `unavailable` on connection loss would be silent exactly when it is needed. |
+
+Attributes of the *Connection* entity:
+
+| Attribute | Meaning |
+|---|---|
+| `host`, `port` | where the integration is connecting to |
+| `connected_since` | start of the current connection |
+| `last_disconnected` | when the connection last dropped |
+| `connect_count` | connect counter — rising means a flapping link |
+| `last_event` | last pushed input change |
+| `unknown_bytes` | bytes the protocol does not know — rising means wrong baud rate, data packing, or a second client on the port |
+| `last_error` | last error text, e.g. `device did not answer identify (30)` |
 
 ## Device server settings
 
@@ -128,24 +149,16 @@ removed with the entry. The integration stores nothing outside Home Assistant, a
 its settings. To remove the files as well, uninstall the integration in the Marketplace (or delete
 `custom_components/rd30`) and restart Home Assistant.
 
-## Entities
+## Troubleshooting
 
-| Entity | Type | Notes |
-|---|---|---|
-| *Input 1* … *Input 30* (or your names) | `binary_sensor` | `on` = contact closed. Attribute `input` holds the input number. Unavailable while the link is down or before the first sync. |
-| *Connection* | `binary_sensor`, device class `connectivity`, diagnostic | Stays **available even while the connection is down** — a diagnostic entity that goes `unavailable` on connection loss would be silent exactly when it is needed. |
-
-Attributes of the *Connection* entity:
-
-| Attribute | Meaning |
-|---|---|
-| `host`, `port` | where the integration is connecting to |
-| `connected_since` | start of the current connection |
-| `last_disconnected` | when the connection last dropped |
-| `connect_count` | connect counter — rising means a flapping link |
-| `last_event` | last pushed input change |
-| `unknown_bytes` | bytes the protocol does not know — rising means wrong baud rate, data packing, or a second client on the port |
-| `last_error` | last error text, e.g. `device did not answer identify (30)` |
+- **The setup says that the device did not answer the identity request.** The TCP connection works, but the module does not reply: check the serial settings (9600 8N1), the crossed cable and the data packing (see [Device server settings](#device-server-settings)), and that the serial device behind the server is the RD30.
+- **The TCP connection opens and stays silent.** On a Moxa NPort a delimiter is enabled under **Data Packing**: set packing length 0, both delimiters disabled and force transmit 0.
+- **The setup says "Connection failed", or the link drops again and again.** Check host and port of the device server. In TCP server mode it usually accepts one client: close any other tool on the port and do not point a second Home Assistant instance at it. A rising `connect_count` on the *Connection* entity means a flapping link.
+- **`unknown_bytes` keeps rising.** Wrong baud rate, data packing, or a second client on the port.
+- **Most inputs are missing from the entity list.** Only the inputs you have named are enabled; name the others under **Configure** (see [Naming the inputs](#naming-the-inputs)).
+- **The inputs are unavailable.** The link is down or the first sync has not happened yet. The *Connection* entity stays available and shows the last error in `last_error`.
+- **Inputs 25–30 do not react to a plain contact.** They are opto-isolated for 5–24 V; only inputs 1–24 are dry contacts against GND.
+- **Something else.** Download the diagnostics of the entry: they hold the link history and all raw input states, with host, port and input names redacted.
 
 ## Protocol
 
@@ -193,6 +206,11 @@ Source files (SVG/HTML) and additional sizes live in `assets/`;
 `brands/custom_integrations/rd30/` holds a ready-to-submit copy should the
 integration ever be published through the brands repository.
 
+## Disclaimer
+
+This is an independent project, not affiliated with or endorsed by
+AK MODUL-BUS Computer GmbH or Moxa Inc. Use at your own risk.
+
 ## Related integrations
 
 More Home Assistant integrations from the same author:
@@ -214,11 +232,6 @@ More Home Assistant integrations from the same author:
 - [Swiss Shared Mobility](https://github.com/prusuino/ha_swiss_shared_mobility) — shared bikes, e-scooters and cars available near you in Switzerland
 - [Innoxel Master 3](https://github.com/prusuino/ha_innoxel_master3) — local control for INNOXEL building automation
 - [Swiss Lottery](https://github.com/prusuino/ha_swiss_lottery) — the latest Swiss Lotto, EuroMillions and EuroDreams draws from Swisslos, your tickets checked against every draw, with a dashboard card
-
-## Disclaimer
-
-This is an independent project, not affiliated with or endorsed by
-AK MODUL-BUS Computer GmbH or Moxa Inc. Use at your own risk.
 
 ---
 *If you find this integration useful, you can [buy me a coffee](https://www.buymeacoffee.com/prusuino).*
