@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4 — 2026-12-22
+
+- **Fixed: an input that changed exactly during the regular check shifted the states of other inputs**, which could show false alarms or hide real ones for up to a minute.
+
 ## 1.0.3 — 2026-12-15
 
 - **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.

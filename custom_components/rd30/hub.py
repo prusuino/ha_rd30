@@ -6,7 +6,8 @@ one state byte each.  Event bytes and query replies share the same value
 space, so every query sequence starts with the identify command: its reply
 (30) is a value no event byte can take, which makes it a reliable anchor to
 realign the stream on.  Bytes arriving before the anchor are pushed events
-and are applied as such.
+and are applied as such.  A second identify closes the sequence: only when
+exactly the four state bytes came in between are they taken as replies.
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from .const import (
     RECONNECT_MAX,
     RECONNECT_MIN,
     RESYNC_INTERVAL,
+    SYNC_ATTEMPTS,
+    SYNC_QUIET,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -212,26 +215,29 @@ class RD30Hub:
     async def _full_sync(self) -> set[int]:
         """Query all four state bytes (commands 32..35).
 
-        Realigns the stream first (see _identify).  Without that anchor a
-        single event byte landing in the query window is consumed as the
-        reply to command 32, which shifts every following reply by one group:
-        inputs 25..30 would silently inherit the states of 17..24 and keep
-        them until the next resync.
+        Realigns the stream first (see _identify).  A single event byte
+        landing in the query window is consumed as a reply, which shifts every
+        following reply by one group: inputs 25..30 would silently inherit the
+        states of 17..24 and keep them until the next resync.  So the replies
+        are only applied once it is certain that no event came in between;
+        otherwise they are queried again.
         """
         changed: set[int] = set()
-        if not await self._identify(changed):
-            raise ConnectionError("no identify reply, cannot align the stream")
+        for _ in range(SYNC_ATTEMPTS):
+            if not await self._identify(changed):
+                raise ConnectionError("no identify reply, cannot align the stream")
+            block = await self._query_block()
+            if block is not None:
+                break
+            # Whatever is still on its way belongs to this attempt.  The next
+            # one reads the states the skipped events have led to.
+            await self._read_until_quiet()
+        else:
+            raise ConnectionError("no state query without an event in between")
 
-        for cmd, first_input in CMD_QUERY.items():
-            await self._send(cmd)
-            try:
-                data = await asyncio.wait_for(self._reader.read(1), timeout=2)
-            except asyncio.TimeoutError as err:
-                raise ConnectionError(f"no reply to query {cmd}") from err
-            if not data:
-                raise ConnectionError("connection closed during sync")
-            value = data[0]
-            count = 6 if cmd == 35 else 8
+        replies, events = block
+        for first_input, value in zip(CMD_QUERY.values(), replies):
+            count = 6 if first_input == 25 else 8
             for offset in range(count):
                 number = first_input + offset
                 state = bool(value & (1 << offset))
@@ -239,8 +245,57 @@ class RD30Hub:
                     self.states[number] = state
                     changed.add(number)
 
+        changed |= self._apply_events(events)
         self.last_sync = datetime.now(timezone.utc)
         return changed
+
+    async def _query_block(self) -> tuple[bytes, bytes] | None:
+        """Query the four state bytes and close with an identify.
+
+        Returns the replies and the events that followed them, or None when an
+        event may have come in between.
+        """
+        received = bytearray()
+        for cmd in (*CMD_QUERY, CMD_IDENTIFY):
+            await self._send(cmd)
+            try:
+                data = await asyncio.wait_for(self._reader.read(1), timeout=2)
+            except asyncio.TimeoutError as err:
+                raise ConnectionError(f"no reply to query {cmd}") from err
+            if not data:
+                raise ConnectionError("connection closed during sync")
+            received += data
+        replies, closing = bytes(received[:-1]), received[-1]
+        if closing != IDENTIFY_REPLY:
+            return None
+        if not any(self._may_be_event(byte) for byte in replies):
+            return replies, b""
+        # A state byte can be 30 as well (inputs 2 to 5 on).  If one of the
+        # four is an event, the 30 may be the last state byte, and the
+        # identify reply is still to come.
+        late = await self._read_until_quiet()
+        return None if IDENTIFY_REPLY in late else (replies, late)
+
+    async def _read_until_quiet(self) -> bytes:
+        """Read what still arrives, until nothing does for a moment."""
+        received = b""
+        deadline = asyncio.get_running_loop().time() + 10 * SYNC_QUIET
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                data = await asyncio.wait_for(self._reader.read(64), timeout=SYNC_QUIET)
+            except asyncio.TimeoutError:
+                break
+            if not data:
+                raise ConnectionError("connection closed during sync")
+            received += data
+        return received
+
+    @staticmethod
+    def _may_be_event(byte: int) -> bool:
+        return (
+            1 <= byte - EVENT_ON_BASE <= NUM_INPUTS
+            or 1 <= byte - EVENT_OFF_BASE <= NUM_INPUTS
+        )
 
     def _apply_events(self, data: bytes) -> set[int]:
         """Apply a run of pushed bytes; returns the inputs that changed."""

@@ -25,6 +25,10 @@ NUM_INPUTS = 30
 # how long a safety-relevant input (water detector) can stay blind — worth
 # more than the five bytes per minute it costs.
 RESYNC_INTERVAL = 60
+# Tries to read all states without an event in between (a full query takes a
+# few milliseconds), and the silence, in seconds, that ends a disturbed one.
+SYNC_ATTEMPTS = 5
+SYNC_QUIET = 0.2
 
 # Reconnect backoff bounds, seconds.
 RECONNECT_MIN = 5

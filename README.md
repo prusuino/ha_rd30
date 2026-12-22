@@ -195,6 +195,10 @@ consumed as the reply to command `32`, and every following reply shifts by
 one group — inputs 25–30 silently inherit the states of 17–24 and keep them
 until the next resync.
 
+An event can also land after the anchor, between the replies. So command `1`
+closes the sequence as well, and the four state bytes only count when nothing
+else came in between; otherwise they are queried again.
+
 ## Branding
 
 `custom_components/rd30/brand/` ships the icon and logo directly with the
