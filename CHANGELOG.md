@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-27
 
 - **New: Reconfigure.** The menu of the entry changes host and port of the serial device server without deleting the entry. Entity ids, input names and history stay.
 - **New: a repair notice** when the module has been silent for more than a minute. It disappears on its own as soon as the module answers again.
