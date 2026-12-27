@@ -1,5 +1,8 @@
 """Constants for the RD30 integration."""
 
+from collections.abc import Mapping
+from typing import Any
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 
 DOMAIN = "rd30"
@@ -30,9 +33,16 @@ RESYNC_INTERVAL = 60
 SYNC_ATTEMPTS = 5
 SYNC_QUIET = 0.2
 
-# Reconnect backoff bounds, seconds.
+# Limit for opening the TCP connection, and reconnect backoff bounds, seconds.
+CONNECT_TIMEOUT = 10
 RECONNECT_MIN = 5
 RECONNECT_MAX = 60
+# Failures in a row before the repair notice: the drop itself and four attempts
+# to reconnect, more than a minute. A device server that restarts is back before.
+UNREACHABLE_ISSUE_AFTER = 5
+
+# What a failed connection raises; ValueError for a host name that cannot be one.
+CONNECT_ERRORS = (OSError, ValueError)
 
 # Options: per-input settings, keyed by the input number as a string
 # (JSON keys are strings).  {"inputs": {"26": {"name": "...", "device_class": "moisture"}}}
@@ -74,6 +84,6 @@ INPUT_DEVICE_CLASSES: list[str] = [
 ]
 
 
-def input_options(options: dict, number: int) -> dict:
+def input_options(options: Mapping[str, Any], number: int) -> dict[str, Any]:
     """Settings of one input from the entry options (empty dict if none)."""
     return (options.get(CONF_INPUTS) or {}).get(str(number)) or {}

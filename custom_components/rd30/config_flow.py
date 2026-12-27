@@ -1,14 +1,17 @@
 """Config flow (host/port + identity check) and options flow (input names)."""
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-import voluptuous as vol
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
 
 from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -34,6 +37,7 @@ from .const import (
     CONF_INPUTS,
     CONF_NAME,
     CONF_RESET,
+    CONNECT_ERRORS,
     DEFAULT_PORT,
     DEVICE_CLASS_NONE,
     DOMAIN,
@@ -41,7 +45,7 @@ from .const import (
     NUM_INPUTS,
     input_options,
 )
-from .hub import async_probe
+from .hub import RD30Hub, async_probe
 
 DATA_SCHEMA = vol.Schema(
     {
@@ -51,6 +55,18 @@ DATA_SCHEMA = vol.Schema(
         ),
     }
 )
+
+
+def _address(user_input: dict[str, Any]) -> tuple[str, int]:
+    return user_input[CONF_HOST].strip(), int(user_input[CONF_PORT])
+
+
+async def _async_check(host: str, port: int) -> str | None:
+    """Ask the module for its identity; returns the error key or None."""
+    try:
+        return None if await async_probe(host, port) else "no_identify"
+    except CONNECT_ERRORS:
+        return "cannot_connect"
 
 
 class RD30ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -68,25 +84,91 @@ class RD30ConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = user_input[CONF_HOST].strip()
-            port = int(user_input[CONF_PORT])
-            await self.async_set_unique_id(f"rd30_{host}_{port}")
-            self._abort_if_unique_id_configured()
-            try:
-                ok = await async_probe(host, port)
-            except (OSError, asyncio.TimeoutError):
-                errors["base"] = "cannot_connect"
-            else:
-                if ok:
-                    return self.async_create_entry(
-                        title=f"RD30 ({host})",
-                        data={CONF_HOST: host, CONF_PORT: port},
-                    )
-                errors["base"] = "no_identify"
+            host, port = _address(user_input)
+            self._async_abort_entries_match({CONF_HOST: host, CONF_PORT: port})
+            # An entry keeps its unique id when its address is changed, so the
+            # id of this address can belong to a module that has moved away.
+            unique_id = f"rd30_{host}_{port}"
+            while self.hass.config_entries.async_entry_for_domain_unique_id(
+                DOMAIN, unique_id
+            ):
+                unique_id += "_2"
+            await self.async_set_unique_id(unique_id)
+            error = await _async_check(host, port)
+            if error is None:
+                return self.async_create_entry(
+                    title=f"RD30 ({host})",
+                    data={CONF_HOST: host, CONF_PORT: port},
+                )
+            errors["base"] = error
 
         return self.async_show_form(
             step_id="user", data_schema=DATA_SCHEMA, errors=errors
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the address of the serial device server.
+
+        The unique id stays, because the ids of the entities and of the device
+        are made from it.
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host, port = _address(user_input)
+            old_host = entry.data[CONF_HOST]
+            if (host, port) == (old_host, entry.data[CONF_PORT]):
+                return self.async_abort(reason="reconfigure_successful")
+            self._async_abort_entries_match({CONF_HOST: host, CONF_PORT: port})
+            error = await self._async_check_released(entry, host, port)
+            if error is None:
+                loaded = entry.state is ConfigEntryState.LOADED
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=f"RD30 ({host})"
+                    if entry.title == f"RD30 ({old_host})"
+                    else entry.title,
+                    data={**entry.data, CONF_HOST: host, CONF_PORT: port},
+                )
+                # A loaded entry is reloaded by its update listener.
+                if not loaded:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                DATA_SCHEMA, user_input or entry.data
+            ),
+            errors=errors,
+        )
+
+    async def _async_check_released(
+        self, entry: ConfigEntry[RD30Hub], host: str, port: int
+    ) -> str | None:
+        """Check the new address while the running hub lets go of its link.
+
+        The new address can be another name of the same device server, which
+        accepts one client. The hub takes the link again when the check fails.
+        """
+        if entry.state is not ConfigEntryState.LOADED:
+            return await _async_check(host, port)
+        hub = entry.runtime_data
+        await hub.async_stop()
+        error: str | None = "cannot_connect"
+        try:
+            error = await _async_check(host, port)
+        finally:
+            if (
+                error is not None
+                and entry.state is ConfigEntryState.LOADED
+                and entry.runtime_data is hub
+            ):
+                await hub.async_start()
+        return error
 
 
 class RD30OptionsFlow(OptionsFlow):
@@ -101,7 +183,7 @@ class RD30OptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         self._number: int | None = None
 
-    def _current(self) -> dict:
+    def _current(self) -> dict[str, Any]:
         return dict(self.config_entry.options.get(CONF_INPUTS) or {})
 
     async def async_step_init(

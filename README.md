@@ -4,6 +4,8 @@
 
 [![marketplace_badge](https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg)](https://hacs.xyz/docs/marketplace/)
 [![Validate](https://github.com/prusuino/ha_rd30/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_rd30/actions/workflows/validate.yml)
+[![Tests](https://github.com/prusuino/ha_rd30/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_rd30/actions/workflows/tests.yml)
+[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Platinum-e5e4e2.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 
 Reads the 30 digital contact inputs of an **AK MODUL-BUS RD30** module into
 Home Assistant as binary sensors.
@@ -12,7 +14,7 @@ Home Assistant as binary sensors.
 > **The RD30 alone is not enough.** The module only has an RS-232 serial
 > port, and this integration speaks TCP/IP. You need a **serial device
 > server** (serial-to-Ethernet converter) such as a **Moxa NPort 5110**
-> between the RD30 and your network — see [What you need](#what-you-need).
+> between the RD30 and your network — see [What you need](https://github.com/prusuino/ha_rd30#what-you-need).
 > Plugging the RD30 into the Home Assistant host with a USB-to-serial
 > adapter is **not** supported.
 
@@ -30,12 +32,22 @@ The RD30 pushes a byte on every input change, so this is a true
   connection
 - Device identity check (`1` → `30`) during setup, so a wrong host or a
   wrong serial device is caught immediately instead of silently doing nothing
+- **Reconfigure** for a new address of the device server; entity ids, names
+  and history stay
+- Repair notice when the module has been silent for more than a minute
 - Diagnostic connectivity entity with connect/disconnect timestamps, a
   reconnect counter, the last error text and a counter for bytes the
   protocol does not know
 - Downloadable diagnostics with the link history and all raw input states;
   host, port and input names are redacted
 - English, German, French and Italian
+
+## Use cases
+
+- **Water, smoke and technical alarms**: detectors with a potential-free contact report to Home Assistant the moment they switch.
+- **Doors, windows and gates** with wired reed contacts, for example from an older alarm system, without batteries or radio.
+- **Status contacts of machines and heating**: burner running, pump fault, tariff signal, fill level.
+- **Wired push buttons** as triggers for automations.
 
 [![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_rd30&category=integration)
 
@@ -63,7 +75,7 @@ and it has no serial-port mode of its own.
 | Entity | Type | Notes |
 |---|---|---|
 | *Input 1* … *Input 30* (or your names) | `binary_sensor` | `on` = contact closed. Attribute `input` holds the input number. Unavailable while the link is down or before the first sync. |
-| *Connection* | `binary_sensor`, device class `connectivity`, diagnostic | Stays **available even while the connection is down** — a diagnostic entity that goes `unavailable` on connection loss would be silent exactly when it is needed. |
+| *Connection* | `binary_sensor`, device class `connectivity`, diagnostic | Turns `off` and stays **available when the connection drops** — a diagnostic entity that goes `unavailable` on connection loss would be silent exactly when it is needed. Only when the module cannot be reached while Home Assistant starts is it `unavailable` like the rest, until the setup succeeds. |
 
 Attributes of the *Connection* entity:
 
@@ -142,6 +154,51 @@ choose a device class (door, window, moisture, running, …). The entity is
 enabled and renamed right away. Tick **Reset** to remove the settings again;
 the entity then falls back to *Input n*.
 
+### Changing the address
+
+When the device server gets a new address, choose **Reconfigure** in the menu (⋮)
+of the entry and enter host and port. The module is asked for its identity at the
+new address first; the running connection is released for that moment, because a
+device server usually accepts one client. The entity ids, the names of the inputs
+and the history stay.
+
+## Automation examples
+
+A water detector on input 26, named *Water leak utility room*. Your entity ids are
+shown in the entity list of the device:
+
+```yaml
+alias: Water leak
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.rd30_digital_interface_water_leak_utility_room
+    from: "off"
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      message: Water in the utility room
+```
+
+A message when the module cannot be reached for five minutes, so that a silent
+detector is noticed. `unavailable` covers a module that is already missing when
+Home Assistant starts:
+
+```yaml
+alias: RD30 not reachable
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.rd30_digital_interface_connection
+    to:
+      - "off"
+      - unavailable
+    for: "00:05:00"
+actions:
+  - action: notify.notify
+    data:
+      message: The RD30 does not answer
+```
+
 ## Removal
 
 **Settings → Devices & Services → RD30 Digital Interface → ⋮ → Delete.** The device and its 31 entities are
@@ -151,14 +208,30 @@ its settings. To remove the files as well, uninstall the integration in the Mark
 
 ## Troubleshooting
 
-- **The setup says that the device did not answer the identity request.** The TCP connection works, but the module does not reply: check the serial settings (9600 8N1), the crossed cable and the data packing (see [Device server settings](#device-server-settings)), and that the serial device behind the server is the RD30.
+- **The setup says that the device did not answer the identity request.** The TCP connection works, but the module does not reply: check the serial settings (9600 8N1), the crossed cable and the data packing (see [Device server settings](https://github.com/prusuino/ha_rd30#device-server-settings)), and that the serial device behind the server is the RD30.
 - **The TCP connection opens and stays silent.** On a Moxa NPort a delimiter is enabled under **Data Packing**: set packing length 0, both delimiters disabled and force transmit 0.
 - **The setup says "Connection failed", or the link drops again and again.** Check host and port of the device server. In TCP server mode it usually accepts one client: close any other tool on the port and do not point a second Home Assistant instance at it. A rising `connect_count` on the *Connection* entity means a flapping link.
 - **`unknown_bytes` keeps rising.** Wrong baud rate, data packing, or a second client on the port.
-- **Most inputs are missing from the entity list.** Only the inputs you have named are enabled; name the others under **Configure** (see [Naming the inputs](#naming-the-inputs)).
-- **The inputs are unavailable.** The link is down or the first sync has not happened yet. The *Connection* entity stays available and shows the last error in `last_error`.
+- **Most inputs are missing from the entity list.** Only the inputs you have named are enabled; name the others under **Configure** (see [Naming the inputs](https://github.com/prusuino/ha_rd30#naming-the-inputs)).
+- **The inputs are unavailable.** The link is down. The *Connection* entity shows the last error in `last_error`, and the integration reconnects by itself after 5 to 60 seconds.
+- **The entry says "Retrying setup".** The module could not be reached when Home Assistant started. Home Assistant repeats the setup by itself; the reason is shown at the entry.
+- **A repair notice says that the RD30 does not answer.** It has been silent for more than a minute. Check power, network and cable of the device server; if it got a new address, see [Changing the address](https://github.com/prusuino/ha_rd30#changing-the-address). The notice disappears on its own.
 - **Inputs 25–30 do not react to a plain contact.** They are opto-isolated for 5–24 V; only inputs 1–24 are dry contacts against GND.
 - **Something else.** Download the diagnostics of the entry: they hold the link history and all raw input states, with host, port and input names redacted.
+
+## Known limitations
+
+- The RD30 has inputs only; there is nothing to switch.
+- An input that closes and opens again while the link is down is missed; the states are read again on reconnect.
+- If an event byte gets lost on the serial line, the input is corrected by the next full query, after a minute at most. A link that dies without closing the connection is noticed in the same time.
+- One client per device server, see [Device server settings](https://github.com/prusuino/ha_rd30#device-server-settings). While another program holds the port, the integration has no data.
+- There is no debouncing: a bouncing contact shows up as several changes. Use `for:` in the trigger of an automation.
+- The module has no serial number to read, so it cannot be found automatically and is recognised by its address.
+- Only the Moxa NPort 5110 has been verified as a device server.
+
+## Quality scale
+
+The integration declares **Platinum** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/). Bronze: a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created and at every setup, no duplicate entries, runtime data on the config entry. Silver on top of it: the inputs turn unavailable when the module does not answer and that is logged once, entries unload cleanly, every setup and configuration parameter is documented, parallel updates are declared, and the tests cover more than 95 % of the code (the test workflow fails below that). Gold on top of that: a device, a diagnostics download, a repair notice when the module stays silent, a Reconfigure flow for the address of the device server, entity names, icons and error messages from the translation files in English, German, French and Italian, inputs without a name disabled by default, and documentation of the data updates, use cases, examples, known limitations and troubleshooting. Discovery and automatically added devices do not apply, because a serial device server does not announce the module behind it and the module has a fixed set of 30 inputs. Platinum on top of that: there is no dependency, the client is asynchronous, and the whole code is typed and checked by mypy in strict mode on every push. The tier is self-assessed, as it is for every custom integration; the per-rule status is in `custom_components/rd30/quality_scale.yaml`.
 
 ## Protocol
 

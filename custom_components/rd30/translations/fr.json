@@ -12,6 +12,18 @@
           "host": "Nom d'hôte ou adresse IP du serveur de port série.",
           "port": "Port TCP du serveur de port série (4001 par défaut sur un Moxa NPort)."
         }
+      },
+      "reconfigure": {
+        "title": "Modifier l'adresse du RD30",
+        "description": "Saisissez la nouvelle adresse du serveur de port série auquel le RD30 est raccordé. Les noms des entrées et les entités restent inchangés.",
+        "data": {
+          "host": "Hôte",
+          "port": "Port TCP"
+        },
+        "data_description": {
+          "host": "Nom d'hôte ou adresse IP du serveur de port série.",
+          "port": "Port TCP du serveur de port série (4001 par défaut sur un Moxa NPort)."
+        }
       }
     },
     "error": {
@@ -19,7 +31,8 @@
       "no_identify": "L'appareil ne répond pas à la demande d'identité (30 attendu). Vérifiez les réglages série (9600 8N1), le câble croisé et le data packing."
     },
     "abort": {
-      "already_configured": "Cet appareil est déjà configuré"
+      "already_configured": "Cet appareil est déjà configuré",
+      "reconfigure_successful": "L'adresse a été modifiée."
     }
   },
   "options": {
@@ -54,6 +67,17 @@
       "input": {
         "name": "Entrée {number}"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Le RD30 ne répond pas : {error}"
+    }
+  },
+  "issues": {
+    "unreachable": {
+      "title": "{name} ne répond pas",
+      "description": "Le RD30 « {name} » ne répond plus depuis plus d'une minute ; ses entrées sont donc indisponibles.\n\nVérifiez que le serveur de port série est alimenté et joignable sur le réseau, que le câble série vers le module est branché et qu'aucun autre programme n'occupe l'unique connexion du serveur. Si le serveur a reçu une nouvelle adresse, modifiez-la avec **Reconfigurer** dans le menu de l'intégration.\n\nCet avis disparaît de lui-même dès que le module répond à nouveau."
     }
   },
   "selector": {

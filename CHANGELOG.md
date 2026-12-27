@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **New: Reconfigure.** The menu of the entry changes host and port of the serial device server without deleting the entry. Entity ids, input names and history stay.
+- **New: a repair notice** when the module has been silent for more than a minute. It disappears on its own as soon as the module answers again.
+- **Changed: when the module cannot be reached while Home Assistant starts**, the entry now shows *Retrying setup* with the reason, and Home Assistant repeats the setup by itself. Until then all entities are unavailable, the *Connection* entity too; before, it was *off* in this case. A link that drops later behaves as before: *Connection* turns *off* and the integration reconnects by itself. An automation that watches *Connection* should also react to `unavailable`, see the example in the README.
+- **Fixed: the log repeated the same warning at every attempt to reconnect.** Now there is one line when the link drops and one when it is back.
+- **Fixed: `last_error` was empty** when the device server did not answer at all; it now says so.
+- **Fixed: a host name that cannot be valid** ended the setup dialog with an unknown error instead of *Connection failed*.
+- Inputs without a device class show a contact as their icon, open or closed. An icon you have chosen yourself stays.
+- README: use cases, automation examples and known limitations.
+- **Quality scale: Platinum** (from Bronze), self-assessed; the per-rule status is in `quality_scale.yaml`. Tests cover 98 % of the code, and mypy checks the types in strict mode on every push.
+
 ## 1.0.4 — 2026-12-22
 
 - **Fixed: an input that changed exactly during the regular check shifted the states of other inputs**, which could show false alarms or hide real ones for up to a minute.

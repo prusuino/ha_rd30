@@ -11,7 +11,7 @@ rules:
     status: done
     comment: hub.py holds the TCP client and the protocol; there is one platform.
   config-flow: done
-  config-flow-test-coverage: todo
+  config-flow-test-coverage: done
   dependency-transparency:
     status: done
     comment: No requirements; the protocol runs on asyncio streams.
@@ -31,9 +31,11 @@ rules:
     status: done
     comment: The flow sends the identity command and creates the entry only when the module answers.
   test-before-setup:
-    status: todo
-    comment: The entry loads while the module is unreachable; the entities are unavailable until the link is up, and the hub keeps reconnecting.
-  unique-config-entry: done
+    status: done
+    comment: The setup connects and reads all inputs first; without an answer Home Assistant repeats it. A link lost later is brought back by the hub, without a reload.
+  unique-config-entry:
+    status: done
+    comment: Keyed by host and port of the serial device server.
 
   # Silver
   action-exceptions:
@@ -45,13 +47,17 @@ rules:
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable:
-    status: todo
-    comment: A lost connection is logged at every failed attempt, not once.
-  parallel-updates: todo
+    status: done
+    comment: One warning when the link drops, one line when it is back; the attempts in between are logged at debug level.
+  parallel-updates:
+    status: done
+    comment: PARALLEL_UPDATES = 0. The entities are read-only and show what the hub was pushed.
   reauthentication-flow:
     status: exempt
     comment: The serial device server takes no credentials.
-  test-coverage: todo
+  test-coverage:
+    status: done
+    comment: 98 % with branches; the test workflow fails below 95 %.
 
   # Gold
   devices: done
@@ -63,12 +69,12 @@ rules:
     status: exempt
     comment: No discovery.
   docs-data-update: done
-  docs-examples: todo
-  docs-known-limitations: todo
+  docs-examples: done
+  docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
-  docs-troubleshooting: todo
-  docs-use-cases: todo
+  docs-troubleshooting: done
+  docs-use-cases: done
   dynamic-devices:
     status: exempt
     comment: One module with a fixed set of 30 inputs.
@@ -79,11 +85,17 @@ rules:
     comment: Inputs without a name start disabled.
   entity-translations: done
   exception-translations:
-    status: exempt
-    comment: The integration raises no exceptions towards the user.
-  icon-translations: todo
-  reconfiguration-flow: todo
-  repair-issues: todo
+    status: done
+    comment: The only error raised, a failed setup, has a translation key; the plain English text stays in the log.
+  icon-translations:
+    status: done
+    comment: The contact icon of an input without a device class is in icons.json, with one icon per state; the other entities use the icon of their device class.
+  reconfiguration-flow:
+    status: done
+    comment: Reconfigure changes host and port of the serial device server after the identity check; ids and input names stay.
+  repair-issues:
+    status: done
+    comment: A lost module that does not come back within five failures in a row (more than a minute) gets a repair notice, withdrawn as soon as it answers.
   stale-devices:
     status: exempt
     comment: One fixed device per entry.
@@ -95,4 +107,6 @@ rules:
   inject-websession:
     status: exempt
     comment: No HTTP.
-  strict-typing: todo
+  strict-typing:
+    status: done
+    comment: mypy in strict mode over the whole integration on every push (the Types workflow).

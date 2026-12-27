@@ -12,6 +12,18 @@
           "host": "Host name or IP address of the serial device server.",
           "port": "TCP port of the serial device server (4001 on a Moxa NPort by default)."
         }
+      },
+      "reconfigure": {
+        "title": "Change the address of the RD30",
+        "description": "Enter the new address of the serial device server the RD30 is connected to. The names of the inputs and the entities stay as they are.",
+        "data": {
+          "host": "Host",
+          "port": "TCP port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the serial device server.",
+          "port": "TCP port of the serial device server (4001 on a Moxa NPort by default)."
+        }
       }
     },
     "error": {
@@ -19,7 +31,8 @@
       "no_identify": "The device did not answer the identity request (expected 30). Check the serial settings (9600 8N1), the crossed cable and data packing."
     },
     "abort": {
-      "already_configured": "This device is already configured"
+      "already_configured": "This device is already configured",
+      "reconfigure_successful": "The address was changed."
     }
   },
   "options": {
@@ -54,6 +67,17 @@
       "input": {
         "name": "Input {number}"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "The RD30 does not answer: {error}"
+    }
+  },
+  "issues": {
+    "unreachable": {
+      "title": "{name} does not answer",
+      "description": "The RD30 “{name}” has not answered for more than a minute, so its inputs are unavailable.\n\nCheck that the serial device server has power and can be reached on the network, that the serial cable to the module is plugged in, and that no other program holds the single connection of the device server. If the device server got a new address, change it with **Reconfigure** in the menu of the entry.\n\nThis notice disappears on its own as soon as the module answers again."
     }
   },
   "selector": {

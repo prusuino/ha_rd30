@@ -12,6 +12,18 @@
           "host": "Hostname oder IP-Adresse des seriellen Geräteservers.",
           "port": "TCP-Port des Geräteservers (beim Moxa NPort standardmässig 4001)."
         }
+      },
+      "reconfigure": {
+        "title": "Adresse des RD30 ändern",
+        "description": "Neue Adresse des seriellen Geräteservers eingeben, an dem das RD30 angeschlossen ist. Die Namen der Eingänge und die Entitäten bleiben, wie sie sind.",
+        "data": {
+          "host": "Host",
+          "port": "TCP-Port"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des seriellen Geräteservers.",
+          "port": "TCP-Port des Geräteservers (beim Moxa NPort standardmässig 4001)."
+        }
       }
     },
     "error": {
@@ -19,7 +31,8 @@
       "no_identify": "Das Gerät antwortet nicht auf die Kennungsabfrage (erwartet 30). Serielle Einstellungen (9600 8N1), gekreuztes Kabel und Data Packing prüfen."
     },
     "abort": {
-      "already_configured": "Dieses Gerät ist bereits eingerichtet"
+      "already_configured": "Dieses Gerät ist bereits eingerichtet",
+      "reconfigure_successful": "Die Adresse wurde geändert."
     }
   },
   "options": {
@@ -54,6 +67,17 @@
       "input": {
         "name": "Eingang {number}"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Das RD30 antwortet nicht: {error}"
+    }
+  },
+  "issues": {
+    "unreachable": {
+      "title": "{name} antwortet nicht",
+      "description": "Das RD30 „{name}“ antwortet seit mehr als einer Minute nicht, seine Eingänge sind deshalb nicht verfügbar.\n\nPrüfen, ob der serielle Geräteserver Strom hat und im Netzwerk erreichbar ist, ob das serielle Kabel zum Modul eingesteckt ist und ob kein anderes Programm die einzige Verbindung des Geräteservers belegt. Hat der Geräteserver eine neue Adresse, lässt sie sich im Menü des Eintrags mit **Neu konfigurieren** ändern.\n\nDieser Hinweis verschwindet von selbst, sobald das Modul wieder antwortet."
     }
   },
   "selector": {

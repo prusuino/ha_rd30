@@ -1,4 +1,4 @@
-"""The hub against an RD30 in memory: no socket is opened, no device contacted."""
+"""The hub against an RD30 in memory or on localhost; no device is contacted."""
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +7,9 @@ import pytest
 
 from custom_components.rd30 import hub as hub_module
 from custom_components.rd30.const import EVENT_OFF_BASE, EVENT_ON_BASE, NUM_INPUTS
-from custom_components.rd30.hub import RD30Hub
+from custom_components.rd30.hub import RD30Hub, async_probe
+
+from .conftest import HOST, RD30Server, wait_for
 
 
 def on(number: int) -> int:
@@ -60,11 +62,6 @@ class FakeRD30:
 
     async def wait_closed(self) -> None:
         return None
-
-
-@pytest.fixture(autouse=True)
-def short_silence(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hub_module, "SYNC_QUIET", 0.01)
 
 
 def connected(device: FakeRD30) -> RD30Hub:
@@ -180,3 +177,81 @@ async def test_connect_events_and_connection_loss(monkeypatch: pytest.MonkeyPatc
     finally:
         await hub.async_stop()
     assert device.closed
+
+
+async def test_nothing_that_answers_in_time_is_an_error_with_a_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def open_connection(host: str, port: int):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(hub_module.asyncio, "open_connection", open_connection)
+    monkeypatch.setattr(hub_module, "CONNECT_TIMEOUT", 0.01)
+    with pytest.raises(ConnectionError, match="no connection within 0.01 seconds"):
+        await RD30Hub("rd30.invalid", 4001).async_connect()
+
+
+async def test_the_regular_check_heals_a_lost_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = FakeRD30(3)
+
+    async def open_connection(host: str, port: int):
+        return device.reader, device
+
+    monkeypatch.setattr(hub_module.asyncio, "open_connection", open_connection)
+    monkeypatch.setattr(hub_module, "RESYNC_INTERVAL", 0.05)
+    hub = RD30Hub("rd30.invalid", 4001)
+    calls: list[int] = []
+    hub.add_listener(lambda: calls.append(4), 4)
+    hub.add_listener(lambda: calls.append(5), 5)
+    await hub.async_connect()
+    calls.clear()
+    device.inputs.add(4)  # no event byte arrives
+    await hub.async_start()
+    try:
+        await wait_for(lambda: hub.states[4])
+        assert calls == [4]  # only the input that changed
+    finally:
+        await hub.async_stop()
+
+
+async def test_a_module_that_stops_answering_is_noticed_by_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A half-open connection: no error on the socket, but no answer either."""
+    device = FakeRD30(3)
+    hub = connected(device)
+    await hub._full_sync()
+
+    async def no_answer(count: int, timeout: float) -> bytes:
+        raise TimeoutError
+
+    monkeypatch.setattr(hub, "_read", no_answer)
+    with pytest.raises(ConnectionError, match="no identify reply"):
+        await hub._full_sync()
+    with pytest.raises(ConnectionError, match="no reply to query 32"):
+        await hub._query_block()
+
+
+async def test_an_identify_that_only_gets_events_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    hub = connected(FakeRD30())
+
+    async def closed(count: int, timeout: float) -> bytes:
+        return b""
+
+    monkeypatch.setattr(hub, "_read", closed)
+    assert await hub._identify() is False
+
+
+async def test_events_before_the_identity_count_as_changes() -> None:
+    device = FakeRD30()
+    device.events = {1: [on(12)]}
+    hub = connected(device)
+    changed: set[int] = set()
+    assert await hub._identify(changed)
+    assert changed == {12} and hub.states[12] is True
+
+
+async def test_probe(rd30: RD30Server) -> None:
+    assert await async_probe(HOST, rd30.port)
+    rd30.identity = 77
+    task = asyncio.create_task(async_probe(HOST, rd30.port))
+    await wait_for(lambda: rd30.connections == 2)
+    await asyncio.sleep(0.02)
+    await rd30.stop()  # the peer closes without having sent the 30
+    assert not await task

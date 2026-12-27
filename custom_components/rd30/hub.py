@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from .const import (
     CMD_IDENTIFY,
     CMD_QUERY,
+    CONNECT_TIMEOUT,
     EVENT_OFF_BASE,
     EVENT_ON_BASE,
     IDENTIFY_REPLY,
@@ -48,23 +50,25 @@ class RD30Hub:
         self.last_sync: datetime | None = None
         self.last_error: str | None = None
         self.connect_count = 0
+        # Failures in a row since the link was last up (0 while it is up).
+        self.failed_attempts = 0
         self.unknown_bytes = 0
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
         # Callbacks per input number; key None = the diagnostic entity.
         # An event then rewrites only the affected entity instead of all of
         # them — otherwise the resync alone would multiply the state writes
         # without anything having changed.
-        self._listeners: dict[int | None, list] = {}
+        self._listeners: dict[int | None, list[Callable[[], None]]] = {}
         self._write_lock = asyncio.Lock()
 
     # ------------------------------------------------------------- listeners
-    def add_listener(self, cb, number: int | None = None) -> None:
+    def add_listener(self, cb: Callable[[], None], number: int | None = None) -> None:
         """Register cb for one input; number=None registers for diagnostics."""
         self._listeners.setdefault(number, []).append(cb)
 
-    def remove_listener(self, cb, number: int | None = None) -> None:
+    def remove_listener(self, cb: Callable[[], None], number: int | None = None) -> None:
         group = self._listeners.get(number)
         if group and cb in group:
             group.remove(cb)
@@ -86,10 +90,23 @@ class RD30Hub:
             cb()
 
     # ------------------------------------------------------------- lifecycle
+    async def async_connect(self) -> None:
+        """Open the first connection and read all inputs, or raise.
+
+        async_start then takes this connection over.
+        """
+        try:
+            await self._connect()
+        except BaseException:
+            await self._close()
+            raise
+
     async def async_start(self) -> None:
+        """Listen for events and keep the link up from now on."""
         self._task = asyncio.get_running_loop().create_task(self._run())
 
     async def async_stop(self) -> None:
+        """Release the connection; async_start takes it again."""
         if self._task:
             self._task.cancel()
             try:
@@ -98,6 +115,10 @@ class RD30Hub:
                 pass
             self._task = None
         await self._close()
+        if self.available:
+            self.last_disconnected = datetime.now(timezone.utc)
+            self.available = False
+            self._notify()
 
     async def _close(self) -> None:
         if self._writer:
@@ -114,13 +135,20 @@ class RD30Hub:
         backoff = RECONNECT_MIN
         while True:
             try:
-                await self._connect_and_listen()
+                if self._writer is None:
+                    await self._connect()
+                await self._listen()
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001 - keep the loop alive
-                _LOGGER.warning("RD30 %s:%s connection lost: %s",
-                                self.host, self.port, err)
-                self.last_error = str(err)
+                self.last_error = str(err) or type(err).__name__
+                self.failed_attempts += 1
+                # Once per outage; the attempts that follow are only debug.
+                _LOGGER.log(
+                    logging.WARNING if self.failed_attempts == 1 else logging.DEBUG,
+                    "RD30 %s:%s connection lost: %s",
+                    self.host, self.port, self.last_error,
+                )
             if self.available:
                 # The link had been up, so this is a fresh failure and not a
                 # device that keeps refusing: restart the backoff instead of
@@ -135,11 +163,17 @@ class RD30Hub:
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, RECONNECT_MAX)
 
-    async def _connect_and_listen(self) -> None:
+    async def _connect(self) -> None:
         _LOGGER.debug("Connecting to RD30 at %s:%s", self.host, self.port)
-        self._reader, self._writer = await asyncio.wait_for(
-            asyncio.open_connection(self.host, self.port), timeout=10
-        )
+        try:
+            self._reader, self._writer = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port), timeout=CONNECT_TIMEOUT
+            )
+        except asyncio.TimeoutError as err:
+            # A TimeoutError has no text of its own.
+            raise ConnectionError(
+                f"no connection within {CONNECT_TIMEOUT} seconds"
+            ) from err
 
         if not await self._identify():
             raise ConnectionError("device did not answer identify (30)")
@@ -148,11 +182,14 @@ class RD30Hub:
         self.available = True
         self.last_connected = datetime.now(timezone.utc)
         self.last_error = None
+        self.failed_attempts = 0
         self.connect_count += 1
         self._notify()
         _LOGGER.info("RD30 at %s:%s connected, %d inputs synced",
                      self.host, self.port, NUM_INPUTS)
 
+    async def _listen(self) -> None:
+        """Apply pushed events and resync now and then, until the link drops."""
         loop = asyncio.get_running_loop()
         last_resync = loop.time()
         while True:
@@ -162,9 +199,7 @@ class RD30Hub:
                 last_resync = loop.time()
                 continue
             try:
-                data = await asyncio.wait_for(
-                    self._reader.read(64), timeout=timeout
-                )
+                data = await self._read(64, timeout)
             except asyncio.TimeoutError:
                 continue
             if not data:
@@ -177,7 +212,12 @@ class RD30Hub:
                 self._notify_diagnostics()
 
     # ------------------------------------------------------------- protocol
+    async def _read(self, count: int, timeout: float) -> bytes:
+        assert self._reader is not None
+        return await asyncio.wait_for(self._reader.read(count), timeout=timeout)
+
     async def _send(self, byte: int) -> None:
+        assert self._writer is not None
         async with self._write_lock:
             self._writer.write(bytes([byte]))
             await self._writer.drain()
@@ -195,7 +235,7 @@ class RD30Hub:
         deadline = loop.time() + 3
         try:
             while loop.time() < deadline:
-                data = await asyncio.wait_for(self._reader.read(16), timeout=3)
+                data = await self._read(16, 3)
                 if not data:
                     return False
                 for index, byte in enumerate(data):
@@ -259,7 +299,7 @@ class RD30Hub:
         for cmd in (*CMD_QUERY, CMD_IDENTIFY):
             await self._send(cmd)
             try:
-                data = await asyncio.wait_for(self._reader.read(1), timeout=2)
+                data = await self._read(1, 2)
             except asyncio.TimeoutError as err:
                 raise ConnectionError(f"no reply to query {cmd}") from err
             if not data:
@@ -282,7 +322,7 @@ class RD30Hub:
         deadline = asyncio.get_running_loop().time() + 10 * SYNC_QUIET
         while asyncio.get_running_loop().time() < deadline:
             try:
-                data = await asyncio.wait_for(self._reader.read(64), timeout=SYNC_QUIET)
+                data = await self._read(64, SYNC_QUIET)
             except asyncio.TimeoutError:
                 break
             if not data:

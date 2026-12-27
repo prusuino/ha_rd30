@@ -12,6 +12,18 @@
           "host": "Nome host o indirizzo IP del server seriale.",
           "port": "Porta TCP del server seriale (4001 per impostazione predefinita su un Moxa NPort)."
         }
+      },
+      "reconfigure": {
+        "title": "Modifica l'indirizzo dell'RD30",
+        "description": "Inserisci il nuovo indirizzo del server seriale a cui è collegato l'RD30. I nomi degli ingressi e le entità restano invariati.",
+        "data": {
+          "host": "Host",
+          "port": "Porta TCP"
+        },
+        "data_description": {
+          "host": "Nome host o indirizzo IP del server seriale.",
+          "port": "Porta TCP del server seriale (4001 per impostazione predefinita su un Moxa NPort)."
+        }
       }
     },
     "error": {
@@ -19,7 +31,8 @@
       "no_identify": "Il dispositivo non risponde alla richiesta di identità (atteso 30). Controllare le impostazioni seriali (9600 8N1), il cavo incrociato e il data packing."
     },
     "abort": {
-      "already_configured": "Questo dispositivo è già configurato"
+      "already_configured": "Questo dispositivo è già configurato",
+      "reconfigure_successful": "L'indirizzo è stato modificato."
     }
   },
   "options": {
@@ -54,6 +67,17 @@
       "input": {
         "name": "Ingresso {number}"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "L'RD30 non risponde: {error}"
+    }
+  },
+  "issues": {
+    "unreachable": {
+      "title": "{name} non risponde",
+      "description": "L'RD30 «{name}» non risponde da più di un minuto, quindi i suoi ingressi non sono disponibili.\n\nControlla che il server seriale sia alimentato e raggiungibile in rete, che il cavo seriale verso il modulo sia collegato e che nessun altro programma occupi l'unica connessione del server. Se il server ha un nuovo indirizzo, modificalo con **Riconfigura** nel menu della voce.\n\nQuesto avviso scompare da solo non appena il modulo risponde di nuovo."
     }
   },
   "selector": {

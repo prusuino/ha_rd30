@@ -1,6 +1,8 @@
 """Binary sensors: one per RD30 input, plus a connectivity diagnostic."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -20,6 +22,9 @@ from .const import (
     input_options,
 )
 from .hub import RD30Hub
+
+# The entities only show what the hub was pushed.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -46,8 +51,9 @@ def _device_info(entry: RD30ConfigEntry) -> DeviceInfo:
 class RD30Connection(BinarySensorEntity):
     """Diagnostic: is the TCP link to the RD30 up?
 
-    Deliberately ALWAYS available.  A diagnostic entity that itself goes
-    unavailable on connection loss falls silent exactly when it is needed.
+    Deliberately ALWAYS available while the entry is loaded.  A diagnostic
+    entity that itself goes unavailable on connection loss falls silent
+    exactly when it is needed.
     """
 
     _attr_should_poll = False
@@ -81,7 +87,7 @@ class RD30Connection(BinarySensorEntity):
         return self._hub.available
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "host": self._entry.data[CONF_HOST],
             "port": self._entry.data[CONF_PORT],
@@ -125,9 +131,12 @@ class RD30Input(BinarySensorEntity):
             self._attr_name = name
             self._attr_entity_registry_enabled_default = True
         else:
-            self._attr_translation_key = "input"
             self._attr_translation_placeholders = {"number": str(number)}
             self._attr_entity_registry_enabled_default = False
+        if not name or device_class == DEVICE_CLASS_NONE:
+            # The name "Input n" and the contact icon. An input with a device
+            # class keeps the icon of that class.
+            self._attr_translation_key = "input"
         if device_class != DEVICE_CLASS_NONE:
             self._attr_device_class = BinarySensorDeviceClass(device_class)
 
@@ -150,5 +159,5 @@ class RD30Input(BinarySensorEntity):
         return self._hub.states[self._number]
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {"input": self._number}

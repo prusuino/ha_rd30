@@ -9,6 +9,7 @@
   "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/prusuino/ha_rd30/issues",
+  "quality_scale": "platinum",
   "requirements": [],
   "version": "1.0.4"
 }

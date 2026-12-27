@@ -1,0 +1,32 @@
+name: Tests
+
+# Runs the hub, config-flow and integration tests against the Home
+# Assistant test harness for custom integrations
+# (pytest-homeassistant-custom-component). A small TCP server on localhost
+# or a stand-in in memory takes the place of the RD30; no hardware is
+# contacted. The run fails when less than 95 % of the code is covered.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install the test harness
+        # habluetooth 10 dropped a function the harness still patches in
+        # its fixtures; stay below it until the harness follows.
+        run: python -m pip install --upgrade pip pytest-homeassistant-custom-component "habluetooth<10"
+
+      - name: Run the tests
+        run: python -m pytest -q --cov=custom_components/rd30 --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=95
